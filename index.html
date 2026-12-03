@@ -29,11 +29,19 @@ button{cursor:pointer}
 .top{width:100%;max-width:var(--W,100%);margin:0 auto;display:flex;align-items:center;gap:8px;padding:4px 0 2px}
 .top h1{margin:0;font-size:clamp(20px,3vw,28px);font-weight:400;line-height:1.05;flex:1}
 .ib{min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line2);background:transparent;color:var(--txt)}
-.wnav{width:100%;max-width:var(--W,100%);margin:0 auto;display:flex;justify-content:space-between;padding-bottom:8px}
-.arr{width:44px;height:36px;border:0;background:transparent;color:var(--txt);display:flex;align-items:center;padding:0;opacity:.9}
-.arr#next{justify-content:flex-end}
-.arr svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.arr:hover{opacity:1}
+.app{position:relative;touch-action:pan-y}
+.edge{display:none}
+@media(hover:hover) and (pointer:fine){
+  .edge{display:flex;position:absolute;top:0;bottom:0;width:max(56px,calc((100% - var(--W,100%))/2));border:0;background:transparent;color:var(--txt);align-items:center;padding:0;cursor:pointer;z-index:5}
+  #prev{left:0;justify-content:flex-end;padding-right:clamp(12px,3vw,40px)}#next{right:0;justify-content:flex-start;padding-left:clamp(12px,3vw,40px)}
+  .edge svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;opacity:0;transition:opacity .2s,transform .2s}
+  .edge:hover svg,.edge:focus-visible svg{opacity:.9}
+  #prev:hover svg{transform:translateX(-3px)}#next:hover svg{transform:translateX(3px)}
+}
+.board.slide-l{animation:slideL .22s ease}.board.slide-r{animation:slideR .22s ease}
+@keyframes slideL{from{transform:translateX(28px);opacity:.3}to{transform:none;opacity:1}}
+@keyframes slideR{from{transform:translateX(-28px);opacity:.3}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.board.slide-l,.board.slide-r{animation:none}}
 .ib:hover{background:rgba(255,255,255,.08)}
 .board{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:auto minmax(0,1fr);justify-content:center;align-content:center;overflow:hidden;column-gap:clamp(6px,1.2vw,16px);min-height:0}
 .dh{padding:0 2px 8px;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden}
@@ -127,42 +135,20 @@ button{cursor:pointer}
 .login p{margin:0;color:var(--mute);font-size:14px}
 .login input{min-height:48px;font-size:16px;padding:10px 14px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.08);color:var(--txt)}
 .login .pri{min-height:48px;background:#fff;color:var(--ink);border:0}
-.site{position:fixed;z-index:40;top:max(env(safe-area-inset-top),10px);right:max(clamp(8px,2vw,24px),calc((100vw - var(--W,100vw))/2))}
-.burger{width:44px;height:44px;border:0;background:transparent;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:5px;padding:0 2px}
-.burger i{display:block;width:20px;height:1.5px;background:var(--txt);border-radius:1px;transition:transform .2s,opacity .2s}
-.burger[aria-expanded=true] i:nth-child(1){transform:translateY(6.5px) rotate(45deg)}
-.burger[aria-expanded=true] i:nth-child(2){opacity:0}
-.burger[aria-expanded=true] i:nth-child(3){transform:translateY(-6.5px) rotate(-45deg)}
-.sitemenu{position:absolute;right:0;top:50px;min-width:200px;display:grid;padding:8px;border-radius:14px;background:var(--deep);border:1px solid var(--line2);box-shadow:0 12px 30px rgba(0,10,60,.35)}
-.sitemenu a{color:var(--txt);text-decoration:none;font-size:22px;padding:10px 12px;border-radius:10px;opacity:.6}
-.sitemenu a:hover{background:rgba(255,255,255,.06);opacity:1}
-.sitemenu a.on{opacity:1}
-.top h1{padding-right:52px}
-.notes h2{padding-right:52px}
-@media(prefers-reduced-motion:reduce){.burger i{transition:none}}
 [hidden]{display:none!important}
 @media(max-width:600px){.board{column-gap:6px}.col{--g:6px}.dh{font-size:11px;padding-bottom:6px}.dh b{font-size:15px;margin-right:2px}.blk{padding:4px 3px}.blk span{font-size:10.5px}}
 @media(prefers-reduced-motion:reduce){.blk,.slot{transition:none}.blk:hover{transform:none}}
 </style>
 </head>
 <body>
-<nav class="site" id="site">
-  <button class="burger" id="burger" aria-label="Menü" aria-expanded="false" aria-controls="sitemenu"><i></i><i></i><i></i></button>
-  <div class="sitemenu" id="sitemenu" hidden>
-    <a href="#kalender" data-go="kalender">Kalender</a>
-    <a href="#notizen" data-go="notizen">Notizen</a>
-  </div>
-</nav>
 <main class="pages" id="pages">
 <div class="app">
   <div class="top">
     <h1 id="title">Woche</h1>
     <button id="today" hidden></button>
   </div>
-  <div class="wnav">
-    <button class="arr" id="prev" aria-label="Vorherige Woche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-    <button class="arr" id="next" aria-label="Nächste Woche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
-  </div>
+  <button class="edge" id="prev" aria-label="Vorherige Woche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <button class="edge" id="next" aria-label="Nächste Woche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
   <div class="board" id="board"></div>
   <div class="foot" id="foot"></div>
 </div>
@@ -473,8 +459,14 @@ $("form").addEventListener("submit",async e=>{
   finally{$("fSave").disabled=false}
 });
 $("fDel").addEventListener("click",async()=>{if(!cur||!cur.id||!col)return;try{await col.doc(cur.id).delete();hide()}catch(_){err("Löschen fehlgeschlagen.")}});
-$("prev").addEventListener("click",()=>{week=new Date(week.getFullYear(),week.getMonth(),week.getDate()-7);render()});
-$("next").addEventListener("click",()=>{week=new Date(week.getFullYear(),week.getMonth(),week.getDate()+7);render()});
+function shiftWeek(n){week=new Date(week.getFullYear(),week.getMonth(),week.getDate()+7*n);render();const b=$("board");b.classList.remove("slide-l","slide-r");void b.offsetWidth;b.classList.add(n>0?"slide-l":"slide-r")}
+$("prev").addEventListener("click",()=>shiftWeek(-1));
+$("next").addEventListener("click",()=>shiftWeek(1));
+// Wischen am Handy: links = nächste Woche, rechts = vorherige
+{let sx=null,sy=0,st=0;const app=document.querySelector(".app");
+ app.addEventListener("touchstart",e=>{if(e.touches.length!==1||drag){sx=null;return}sx=e.touches[0].clientX;sy=e.touches[0].clientY;st=Date.now()},{passive:true});
+ app.addEventListener("touchend",e=>{if(sx===null||drag)return;const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;sx=null;
+   if(Math.abs(dx)>50&&Math.abs(dx)>1.5*Math.abs(dy)&&Date.now()-st<800){lastTap={k:null,t:0};shiftWeek(dx<0?1:-1)}},{passive:true});}
 $("today").addEventListener("click",()=>{week=mondayOf(new Date());render()});
 let rt;new ResizeObserver(()=>{clearTimeout(rt);rt=setTimeout(fit,60)}).observe(document.body);
 
@@ -554,18 +546,6 @@ function newNote(c){
 }
 renderNotes();
 
-// ---------- Menü: Kalender / Notizen ----------
-{
-  const pages=$("pages"),menu=$("sitemenu"),bur=$("burger");
-  const cur=()=>pages.scrollTop>=$("notes").offsetTop-pages.clientHeight/2?"notizen":"kalender";
-  const setOpen=o=>{menu.hidden=!o;bur.setAttribute("aria-expanded",String(o));if(o)menu.querySelectorAll("a").forEach(a=>a.classList.toggle("on",a.dataset.go===cur()))};
-  bur.addEventListener("click",ev=>{ev.stopPropagation();setOpen(menu.hidden)});
-  menu.addEventListener("click",ev=>{const a=ev.target.closest("a");if(!a)return;ev.preventDefault();
-    const top=a.dataset.go==="notizen"?$("notes").offsetTop:0;
-    pages.scrollTo({top,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});setOpen(false)});
-  document.addEventListener("click",ev=>{if(!menu.hidden&&!ev.target.closest(".site"))setOpen(false)});
-  document.addEventListener("keydown",ev=>{if(ev.key==="Escape"&&!menu.hidden)setOpen(false)});
-}
 render();
 // Tageswechsel: Heute-Markierung aktualisieren, aktuelle Woche mitnehmen
 let lastDay=iso(new Date());

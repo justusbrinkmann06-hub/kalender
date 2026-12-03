@@ -1,5 +1,5 @@
 // Offline-Hülle: App-Dateien zwischenspeichern, Seite immer zuerst frisch aus dem Netz holen.
-const V = "kalender-v6";
+const V = "kalender-v7";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "supabase.js",
   "icon-192.png", "icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL))); self.skipWaiting(); });
