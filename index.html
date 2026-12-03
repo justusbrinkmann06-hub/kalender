@@ -53,8 +53,11 @@ button{cursor:pointer}
 .blk.sel{outline:2px solid #fff;outline-offset:3px;z-index:3;margin-bottom:0;border-radius:clamp(5px,.8vw,9px);padding-bottom:6px}
 .blk.press{filter:brightness(.94)}
 .blk.drag{opacity:.9;transform:scale(1.02);transition:none}
-.grip{position:absolute;left:0;right:0;bottom:0;height:22px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:5px;cursor:ns-resize;touch-action:none}
-.grip::after{content:"";width:22px;height:4px;border-radius:2px;background:currentColor;opacity:.55}
+.blk.sel{overflow:visible}
+.grip{position:absolute;left:50%;width:44px;height:26px;margin-left:-22px;display:flex;align-items:center;justify-content:center;cursor:ns-resize;touch-action:none;z-index:4}
+.grip::after{content:"";width:26px;height:8px;border-radius:4px;background:#fff;box-shadow:0 0 0 2px var(--blue)}
+.grip-t{top:-15px}.grip-b{bottom:-15px}
+.blk.full{outline-color:#ff8a80!important;opacity:.7}
 .blk .logo{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
 .blk .logo img{width:60%;max-height:calc(100% - 22px);object-fit:contain;display:block;-webkit-user-drag:none}
 .blk.orange .logo img,.blk.light .logo img{width:70%}
@@ -220,113 +223,158 @@ function render(){
     const f=document.createElement("span");f.className="fr";f.textContent=free+" frei";
     const l1=document.createElement("span");l1.className="l1";l1.append(b,n);h.append(l1,f);board.append(h);
   });
+  weekDates=dates;
   dates.forEach((d,i)=>{
-    const c=document.createElement("div");c.className="col"+(iso(d)===today?" today":"");
-    const o=occ(forDay(i,d));
-    for(let s=0;s<N;){
-      const x=o[s];
-      if(x&&x.slot===s){
-        const e=document.createElement("button");e.type="button";e.className="blk "+x.color;
-        const span=Math.min(x.size,N-s);e.style.gridRow=`${s+1} / span ${span}`;
-        const nx=o[s+span],pv=s>0?o[s-1]:null,isSel=x.id===selId;
-        if(!isSel&&nx&&nx!==x&&nx.id!==selId&&nx.slot===s+span&&nx.color===x.color)e.classList.add("jd");
-        if(!isSel&&pv&&pv!==x&&pv.id!==selId&&pv.slot+pv.size===s&&pv.color===x.color)e.classList.add("ju");
-        const t=document.createElement("span");t.textContent=x.title;e.append(t);
-        const lg=LOGOS[x.color];if(lg){const w=document.createElement("span");w.className="logo";const im=document.createElement("img");im.src=lg;im.alt="";im.draggable=false;w.append(im);e.append(w)}
-        e.setAttribute("aria-label",`${x.title||"Block"}, ${span} Felder`);
-        if(isSel){e.classList.add("sel");const gr=document.createElement("span");gr.className="grip";gr.setAttribute("aria-hidden","true");e.append(gr)}
-        bindBlock(e,x,i,d);c.append(e);s+=span;
-      }else if(x){s++}
-      else{const e=document.createElement("button");e.type="button";e.className="slot";e.style.gridRow=`${s+1}`;e.setAttribute("aria-label",`${DAYS[i]} Feld ${s+1} frei`);
-        const ss=s,key="s"+i+"-"+s;e.addEventListener("click",()=>{if(dbl(key))open(i,d,ss,null)});c.append(e);s++}
+    const c=document.createElement("div");c.className="col"+(iso(d)===today?" today":"");c.dataset.i=i;
+    for(let s=0;s<N;s++){ // Raster: alle 10 Felder liegen immer darunter
+      const e=document.createElement("button");e.type="button";e.className="slot";e.style.gridRow=`${s+1}`;e.setAttribute("aria-label",`${DAYS[i]} Feld ${s+1}`);
+      const ss=s,key="s"+i+"-"+s;e.addEventListener("click",()=>{if(dbl(key))open(i,d,ss,null)});c.append(e);
+    }
+    const list=forDay(i,d),{pos}=normalize(list);
+    const shown=list.filter(x=>pos.has(x.id));
+    for(const x of shown){
+      const p=pos.get(x.id);
+      const e=document.createElement("button");e.type="button";e.className="blk "+x.color;e.dataset.id=x.id;
+      e.style.gridRow=`${p.slot+1} / span ${p.size}`;
+      const isSel=x.id===selId;
+      if(!isSel){
+        if(shown.some(y=>y!==x&&y.id!==selId&&y.color===x.color&&pos.get(y.id).slot===p.slot+p.size))e.classList.add("jd");
+        if(shown.some(y=>y!==x&&y.id!==selId&&y.color===x.color&&pos.get(y.id).slot+pos.get(y.id).size===p.slot))e.classList.add("ju");
+      }
+      const t=document.createElement("span");t.textContent=x.title;e.append(t);
+      const lg=LOGOS[x.color];if(lg){const w=document.createElement("span");w.className="logo";const im=document.createElement("img");im.src=lg;im.alt="";im.draggable=false;w.append(im);e.append(w)}
+      e.setAttribute("aria-label",`${x.title||"Block"}, ${p.size} Felder`);
+      if(isSel)addGrips(e);
+      bindBlock(e,x,i);c.append(e);
     }
     board.append(c);
   });
+  // freie Felder pro Tag
+  board.querySelectorAll(".dh .fr").forEach((f,i)=>{const {used}=normalize(forDay(i,dates[i]));f.textContent=(N-used)+" frei"});
   fit();
 }
 
-// Gedrückt halten = auswählen + verschieben (andere Blöcke weichen aus / tauschen); Griff unten = Länge ändern
-function layout(g,ns,sz){ // neue Positionen aller Blöcke der Spalte, oder null wenn's nicht passt
-  // überlappt der Block einen Nachbarn, tauscht er mit ihm und rastet an dessen Platz ein
-  const crossed=new Set();
-  if(sz===g.size0){
-    for(const y of g.others){
-      if(y.slot<g.slot0&&ns<y.slot+y.size){crossed.add(y.id);ns=Math.min(ns,y.slot)}
-      if(y.slot>g.slot0&&ns+sz>y.slot){crossed.add(y.id);ns=Math.max(ns,y.slot+y.size-sz)}
-    }
-    ns=Math.min(Math.max(0,ns),N-sz);
-  }
-  const pos=new Map();pos.set(g.x.id,ns);
-  const up=[],down=[];
-  for(const y of g.others){
-    const above=y.slot<g.slot0?!crossed.has(y.id):crossed.has(y.id);
-    (above?up:down).push(y);
-  }
-  up.sort((p,q)=>q.slot-p.slot);down.sort((p,q)=>p.slot-q.slot);
-  let lim=ns;for(const y of up){const v=Math.min(y.slot,lim-y.size);if(v<0)return null;pos.set(y.id,v);lim=v}
-  lim=ns+sz;for(const y of down){const v=Math.max(y.slot,lim);if(v+y.size>N)return null;pos.set(y.id,v);lim=v+y.size}
-  return pos;
+// ---------- Blöcke: auswählen, verschieben (auch auf andere Tage), oben/unten verlängern ----------
+let weekDates=[];
+// Ordnet die Blöcke eines Tages überschneidungsfrei an (nichts verschwindet; Reihenfolge bleibt).
+function normalize(list){
+  const items=list.map(x=>({x,slot:Math.max(0,Math.min(N-1,x.slot)),size:Math.max(1,Math.min(N,x.size))})).sort((a,b)=>a.slot-b.slot||String(a.x.id).localeCompare(String(b.x.id)));
+  let cur=0;for(const it of items){it.slot=Math.max(it.slot,cur);cur=it.slot+it.size}
+  let lim=N;for(let k=items.length-1;k>=0;k--){const it=items[k];it.slot=Math.min(it.slot,lim-it.size);lim=it.slot}
+  const pos=new Map();let used=0;
+  for(const it of items){if(it.slot>=0){pos.set(it.x.id,{slot:it.slot,size:it.size});used+=it.size}}
+  return{pos,used};
 }
-function preview(g){
-  const colEl=g.e.parentNode;
-  for(const y of [g.x,...g.others]){const el=colEl.querySelector(`.blk[data-id="${CSS.escape(y.id)}"]`);if(!el)continue;
-    const sl=g.pos.get(y.id),sz=y.id===g.x.id?g.size:y.size;el.style.gridRow=`${sl+1} / span ${sz}`;el.classList.remove("jd","ju")}
+// Platziert den gezogenen Block bei [ns, ns+sz) und schiebt die anderen nach oben/unten weg.
+// Gibt {pos, ns} zurück oder null, wenn der Tag zu voll ist.
+function place(others,ns,sz,mode,orig){
+  const total=others.reduce((a,y)=>a+y.size,0)+sz;if(total>N)return null;
+  // Verschieben: wer mit seiner Mitte über dem Block liegt, bleibt oben (so tauschen Blöcke beim Drüberziehen).
+  // Verlängern: die Reihenfolge bleibt wie sie war, Nachbarn werden nur weggeschoben.
+  // orig=null: Block kommt aus einem anderen Tag -> nach Mitte einsortieren
+  const isUp=mode!=="move"?(y=>y.slot<orig):orig==null?(y=>y.slot+y.size/2<ns+sz/2):(y=>y.slot<orig?!(ns<y.slot+y.size/2):(ns+sz>y.slot+y.size/2));
+  const up=others.filter(isUp),down=others.filter(y=>!isUp(y));
+  const upSize=up.reduce((a,y)=>a+y.size,0),downSize=down.reduce((a,y)=>a+y.size,0);
+  if(mode==="move")ns=Math.max(upSize,Math.min(ns,N-sz-downSize));
+  else if(ns<upSize||ns+sz>N-downSize)return null;
+  const pos=new Map();
+  up.sort((a,b)=>b.slot-a.slot);let lim=ns;for(const y of up){const v=Math.min(y.slot,lim-y.size);pos.set(y.id,v);lim=v}
+  down.sort((a,b)=>a.slot-b.slot);lim=ns+sz;for(const y of down){const v=Math.max(y.slot,lim);pos.set(y.id,v);lim=v+y.size}
+  return{pos,ns};
 }
-function bindBlock(e,x,i,d){
-  e.dataset.id=x.id;
-    const start=(cx,cy,onGrip,onDel)=>{
-    const others=forDay(i,d).filter(y=>y.id!==x.id);
-    drag={x,e,others,y0:cy,x0:cx,slot0:x.slot,size0:x.size,size:x.size,pos:null,mode:onGrip&&selId===x.id?"size":null,moved:false,timer:null,cancel:false};
+function addGrips(e){
+  e.classList.add("sel");e.classList.remove("jd","ju");
+  if(!e.querySelector(".grip-t")){const a=document.createElement("span");a.className="grip grip-t";const b=document.createElement("span");b.className="grip grip-b";e.append(a,b)}
+}
+function colAt(cx){ // welche Tagesspalte liegt unter dem Finger/Maus
+  const cols=[...document.querySelectorAll("#board .col")];let best=null,bd=1e9;
+  cols.forEach((c,i)=>{const r=c.getBoundingClientRect();const dd=cx<r.left?r.left-cx:cx>r.right?cx-r.right:0;if(dd<bd){bd=dd;best=i}});
+  return best;
+}
+function bindBlock(e,x,i){
+  const begin=(cx,cy,target)=>{
+    if(drag)return;
+    const grip=target.closest&&target.closest(".grip");
+    const mode=grip&&selId===x.id?(grip.classList.contains("grip-t")?"top":"bottom"):null;
+    const r=e.getBoundingClientRect();
+    const list0=forDay(i,weekDates[i]),{pos:p0}=normalize(list0);const me=p0.get(x.id)||{slot:x.slot,size:x.size};
+    drag={x,e,i0:i,i:i,cx0:cx,cy0:cy,grabY:cy-r.top,slot0:me.slot,size0:me.size,slot:me.slot,size:me.size,mode,moved:false,timer:null,cancel:false,res:null,lastCol:null};
     e.classList.add("press");
-    if(drag.mode)return;
-    drag.timer=setTimeout(()=>{if(!drag||drag.e!==e||drag.cancel)return;drag.mode="move";
-      if(selId!==x.id){selId=x.id;e.classList.add("sel");e.classList.remove("jd","ju");if(!e.querySelector(".grip")){const gr=document.createElement("span");gr.className="grip";e.append(gr)}}
-      e.classList.add("drag");try{navigator.vibrate&&navigator.vibrate(12)}catch(_){}},selId===x.id?150:350);
+    if(mode)return;
+    drag.timer=setTimeout(()=>{
+      if(!drag||drag.e!==e||drag.cancel)return;
+      drag.mode="move";selId=x.id;addGrips(e);e.classList.add("drag");
+      try{navigator.vibrate&&navigator.vibrate(12)}catch(_){}
+    },selId===x.id?120:300);
   };
+  const othersOf=ci=>{const list=forDay(ci,weekDates[ci]).filter(y=>y.id!==x.id),{pos}=normalize(list);return list.filter(y=>pos.has(y.id)).map(y=>({id:y.id,slot:pos.get(y.id).slot,size:pos.get(y.id).size,ref:y}))};
+  const showCol=(ci,res,ns,sz)=>{
+    const colEl=document.querySelectorAll("#board .col")[ci];if(!colEl)return;
+    for(const el of colEl.querySelectorAll(".blk"))if(el!==e){const v=res&&res.pos.get(el.dataset.id);const y=blocks.find(b=>b.id===el.dataset.id);if(v!==undefined&&y){el.style.gridRow=`${v+1} / span ${othersOf(ci).find(o=>o.id===y.id).size}`}el.classList.remove("jd","ju")}
+    if(e.parentNode!==colEl)colEl.append(e);
+    e.style.gridRow=`${ns+1} / span ${sz}`;
+  };
+  const resetCol=ci=>{const colEl=document.querySelectorAll("#board .col")[ci];if(!colEl)return;const o=othersOf(ci);for(const el of colEl.querySelectorAll(".blk"))if(el!==e){const y=o.find(q=>q.id===el.dataset.id);if(y)el.style.gridRow=`${y.slot+1} / span ${y.size}`}};
   const move=(cx,cy)=>{
     if(!drag||drag.e!==e)return false;
-    const dy=cy-drag.y0,dx=cx-drag.x0;
-    if(!drag.mode){if(Math.hypot(dx,dy)>12){clearTimeout(drag.timer);drag.cancel=true;e.classList.remove("press")}return false}
-    const step=Math.round(dy/pitch);
-    if(drag.mode==="move"){
-      const ns=Math.min(Math.max(0,drag.slot0+step),N-drag.size0);
-      const pos=layout(drag,ns,drag.size0);
-      if(pos){drag.pos=pos;drag.size=drag.size0;drag.moved=ns!==drag.slot0||[...pos].some(([id,v])=>id!==x.id&&drag.others.find(y=>y.id===id).slot!==v);preview(drag)}
+    if(!drag.mode){if(Math.hypot(cx-drag.cx0,cy-drag.cy0)>10){clearTimeout(drag.timer);drag.cancel=true;e.classList.remove("press")}return false}
+    const g=drag;
+    if(g.mode==="move"){
+      const ci=colAt(cx);if(ci===null)return true;
+      if(ci!==g.i){resetCol(g.i);g.i=ci}
+      const colEl=document.querySelectorAll("#board .col")[ci];const top=colEl.getBoundingClientRect().top;
+      let ns=Math.round((cy-g.grabY-top)/pitch);ns=Math.max(0,Math.min(N-g.size0,ns));
+      const res=place(othersOf(ci),ns,g.size0,"move",ci===g.i0?g.slot0:null);
+      if(res){g.res=res;g.slot=res.ns;g.size=g.size0;g.moved=true;e.classList.remove("full");showCol(ci,res,res.ns,g.size0)}
+      else{g.res=null;e.classList.add("full")}
     }else{
-      const nz=Math.min(Math.max(1,drag.size0+step),N-drag.slot0);
-      const pos=layout(drag,drag.slot0,nz);
-      if(pos){drag.pos=pos;drag.size=nz;drag.moved=true;preview(drag)}
+      const dy=Math.round((cy-g.cy0)/pitch),others=othersOf(g.i);
+      let ns=g.slot0,sz=g.size0;
+      if(g.mode==="bottom"){sz=Math.max(1,Math.min(N-g.slot0,g.size0+dy))}
+      else{const bottom=g.slot0+g.size0;ns=Math.max(0,Math.min(bottom-1,g.slot0+dy));sz=bottom-ns}
+      let res=place(others,ns,sz,g.mode,g.slot0);
+      while(!res&&sz>g.size0){ // kein Platz mehr: so groß wie möglich
+        if(g.mode==="bottom")sz--;else{ns++;sz--}
+        res=place(others,ns,sz,g.mode,g.slot0);
+      }
+      if(res){g.res=res;g.slot=res.ns;g.size=sz;g.moved=true;showCol(g.i,res,res.ns,sz)}
     }
     return true;
   };
-  const end=async tap=>{
+  const end=async ok=>{
     if(!drag||drag.e!==e)return;
-    const g=drag;drag=null;clearTimeout(g.timer);e.classList.remove("drag","press");
-    if(!g.mode){if(!g.cancel&&tap){if(dbl(x.id)){selId=null;open(i,d,x.slot,x)}else selId=x.id}render();return}
-    if(g.moved&&g.pos){
-      const writes=[];
-      for(const y of [g.x,...g.others]){const sl=g.pos.get(y.id),sz=y.id===g.x.id?g.size:y.size;
-        if(sl!==y.slot||sz!==y.size){y.slot=sl;y.size=sz;writes.push([y.id,{slot:sl,size:sz,updated:Date.now()}])}}
+    const g=drag;drag=null;clearTimeout(g.timer);e.classList.remove("drag","press","full");
+    if(!g.mode){if(!g.cancel&&ok){if(dbl("b"+x.id)){selId=null;open(i,weekDates[i],x.slot,x)}else selId=x.id}render();if(pending){pending=false;render()}return}
+    if(ok&&g.moved&&g.res){
+      const writes=[];const ci=g.i,d=weekDates[ci];
+      // gezogener Block
+      const patch={slot:g.slot,size:g.size};
+      if(ci!==g.i0){if(x.repeat)patch.weekday=ci;else patch.date=iso(d)}
+      Object.assign(x,patch);writes.push([x.id,patch]);
+      // verschobene Nachbarn (inkl. überlappender Altlasten, die jetzt sauber einsortiert werden)
+      for(const o of othersOf(ci)){const v=g.res.pos.get(o.id);if(v!==undefined&&(v!==o.ref.slot||o.size!==o.ref.size)){o.ref.slot=v;o.ref.size=o.size;writes.push([o.id,{slot:v,size:o.size}])}}
       render();
-      if(col)for(const [id,p] of writes){try{await col.doc(id).update(p)}catch(_){err("Konnte nicht speichern.")}}
+      if(col)for(const [id,p] of writes){try{await col.doc(id).update({...p,updated:Date.now()})}catch(_){err("Konnte nicht speichern – bitte nochmal.")}}
     }else render();
     if(pending){pending=false;render()}
   };
   // Touch (Handy)
-  e.addEventListener("touchstart",ev=>{if(ev.touches.length>1)return;ev.preventDefault();ev.stopPropagation();const t=ev.touches[0];start(t.clientX,t.clientY,!!ev.target.closest(".grip"))},{passive:false});
+  e.addEventListener("touchstart",ev=>{if(ev.touches.length>1)return;ev.preventDefault();ev.stopPropagation();const t=ev.touches[0];begin(t.clientX,t.clientY,ev.target)},{passive:false});
   e.addEventListener("touchmove",ev=>{ev.preventDefault();ev.stopPropagation();const t=ev.touches[0];if(t)move(t.clientX,t.clientY)},{passive:false});
   e.addEventListener("touchend",ev=>{ev.preventDefault();end(true)},{passive:false});
   e.addEventListener("touchcancel",()=>end(false));
-  // Maus (PC)
-  e.addEventListener("pointerdown",ev=>{if(ev.pointerType==="touch"||ev.button>0)return;ev.stopPropagation();try{e.setPointerCapture(ev.pointerId)}catch(_){}start(ev.clientX,ev.clientY,!!ev.target.closest(".grip"))});
-  e.addEventListener("pointermove",ev=>{if(ev.pointerType==="touch")return;if(move(ev.clientX,ev.clientY))ev.preventDefault()});
-  e.addEventListener("pointerup",ev=>{if(ev.pointerType==="touch")return;end(true)});
-  e.addEventListener("pointercancel",ev=>{if(ev.pointerType==="touch")return;end(false)});
+  // Maus (Laptop): Bewegung am ganzen Fenster verfolgen, damit nichts abreißt
+  e.addEventListener("mousedown",ev=>{
+    if(ev.button>0)return;ev.preventDefault();ev.stopPropagation();begin(ev.clientX,ev.clientY,ev.target);
+    const mm=m=>{if(move(m.clientX,m.clientY))m.preventDefault()};
+    const mu=()=>{removeEventListener("mousemove",mm);removeEventListener("mouseup",mu);end(true)};
+    addEventListener("mousemove",mm);addEventListener("mouseup",mu);
+  });
   e.addEventListener("contextmenu",ev=>ev.preventDefault());
   e.addEventListener("click",ev=>ev.preventDefault());
 }
 document.addEventListener("touchmove",ev=>{if(drag)ev.preventDefault()},{passive:false});
-document.addEventListener("pointerdown",ev=>{if(selId&&!ev.target.closest(".blk")&&$("veil").hidden){selId=null;render()}});
+document.addEventListener("pointerdown",ev=>{if(selId&&!drag&&!ev.target.closest(".blk")&&$("veil").hidden){selId=null;render()}});
 function fit(){ // Felder exakt quadratisch, so groß wie möglich, mittig
   const board=$("board"),c=board.querySelector(".col"),h=board.querySelector(".dh");if(!c||!h)return;
   board.style.gridTemplateColumns="";board.style.gridTemplateRows="";
