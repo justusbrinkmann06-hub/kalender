@@ -127,12 +127,32 @@ button{cursor:pointer}
 .login p{margin:0;color:var(--mute);font-size:14px}
 .login input{min-height:48px;font-size:16px;padding:10px 14px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.08);color:var(--txt)}
 .login .pri{min-height:48px;background:#fff;color:var(--ink);border:0}
+.site{position:fixed;z-index:40;top:max(env(safe-area-inset-top),10px);right:max(clamp(8px,2vw,24px),calc((100vw - var(--W,100vw))/2))}
+.burger{width:44px;height:44px;border:0;background:transparent;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:5px;padding:0 2px}
+.burger i{display:block;width:20px;height:1.5px;background:var(--txt);border-radius:1px;transition:transform .2s,opacity .2s}
+.burger[aria-expanded=true] i:nth-child(1){transform:translateY(6.5px) rotate(45deg)}
+.burger[aria-expanded=true] i:nth-child(2){opacity:0}
+.burger[aria-expanded=true] i:nth-child(3){transform:translateY(-6.5px) rotate(-45deg)}
+.sitemenu{position:absolute;right:0;top:50px;min-width:200px;display:grid;padding:8px;border-radius:14px;background:var(--deep);border:1px solid var(--line2);box-shadow:0 12px 30px rgba(0,10,60,.35)}
+.sitemenu a{color:var(--txt);text-decoration:none;font-size:22px;padding:10px 12px;border-radius:10px;opacity:.6}
+.sitemenu a:hover{background:rgba(255,255,255,.06);opacity:1}
+.sitemenu a.on{opacity:1}
+.top h1{padding-right:52px}
+.notes h2{padding-right:52px}
+@media(prefers-reduced-motion:reduce){.burger i{transition:none}}
 [hidden]{display:none!important}
 @media(max-width:600px){.board{column-gap:6px}.col{--g:6px}.dh{font-size:11px;padding-bottom:6px}.dh b{font-size:15px;margin-right:2px}.blk{padding:4px 3px}.blk span{font-size:10.5px}}
 @media(prefers-reduced-motion:reduce){.blk,.slot{transition:none}.blk:hover{transform:none}}
 </style>
 </head>
 <body>
+<nav class="site" id="site">
+  <button class="burger" id="burger" aria-label="Menü" aria-expanded="false" aria-controls="sitemenu"><i></i><i></i><i></i></button>
+  <div class="sitemenu" id="sitemenu" hidden>
+    <a href="#kalender" data-go="kalender">Kalender</a>
+    <a href="#notizen" data-go="notizen">Notizen</a>
+  </div>
+</nav>
 <main class="pages" id="pages">
 <div class="app">
   <div class="top">
@@ -423,7 +443,7 @@ function fit(){ // Felder exakt quadratisch, so groß wie möglich, mittig
   const bw=7*cell+6*cg;
   board.style.gridTemplateColumns=`repeat(7,${cell}px)`;
   board.style.gridTemplateRows=`auto ${10*cell+9*g}px`;
-  document.querySelector(".app").style.setProperty("--W",bw+"px");
+  document.documentElement.style.setProperty("--W",bw+"px");
 }
 
 function setColor(c){color=c;document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.c===c)))}
@@ -533,6 +553,19 @@ function newNote(c){
   notes.push(n);focusId=n.id;if(document.activeElement)document.activeElement.blur();renderNotes();
 }
 renderNotes();
+
+// ---------- Menü: Kalender / Notizen ----------
+{
+  const pages=$("pages"),menu=$("sitemenu"),bur=$("burger");
+  const cur=()=>pages.scrollTop>=$("notes").offsetTop-pages.clientHeight/2?"notizen":"kalender";
+  const setOpen=o=>{menu.hidden=!o;bur.setAttribute("aria-expanded",String(o));if(o)menu.querySelectorAll("a").forEach(a=>a.classList.toggle("on",a.dataset.go===cur()))};
+  bur.addEventListener("click",ev=>{ev.stopPropagation();setOpen(menu.hidden)});
+  menu.addEventListener("click",ev=>{const a=ev.target.closest("a");if(!a)return;ev.preventDefault();
+    const top=a.dataset.go==="notizen"?$("notes").offsetTop:0;
+    pages.scrollTo({top,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});setOpen(false)});
+  document.addEventListener("click",ev=>{if(!menu.hidden&&!ev.target.closest(".site"))setOpen(false)});
+  document.addEventListener("keydown",ev=>{if(ev.key==="Escape"&&!menu.hidden)setOpen(false)});
+}
 render();
 // Tageswechsel: Heute-Markierung aktualisieren, aktuelle Woche mitnehmen
 let lastDay=iso(new Date());
