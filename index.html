@@ -252,6 +252,7 @@ function render(){
   // freie Felder pro Tag
   board.querySelectorAll(".dh .fr").forEach((f,i)=>{const {used}=normalize(forDay(i,dates[i]));f.textContent=(N-used)+" frei"});
   fit();
+  scheduleMerge();
 }
 
 // ---------- Blöcke: auswählen, verschieben (auch auf andere Tage), oben/unten verlängern ----------
@@ -271,8 +272,12 @@ function place(others,ns,sz,mode,orig){
   const total=others.reduce((a,y)=>a+y.size,0)+sz;if(total>N)return null;
   // Verschieben: wer mit seiner Mitte über dem Block liegt, bleibt oben (so tauschen Blöcke beim Drüberziehen).
   // Verlängern: die Reihenfolge bleibt wie sie war, Nachbarn werden nur weggeschoben.
-  // orig=null: Block kommt aus einem anderen Tag -> nach Mitte einsortieren
-  const isUp=mode!=="move"?(y=>y.slot<orig):orig==null?(y=>y.slot+y.size/2<ns+sz/2):(y=>y.slot<orig?!(ns<y.slot+y.size/2):(ns+sz>y.slot+y.size/2));
+  // orig=null: Block kommt aus einem anderen Tag -> dort einfügen, wo der Finger ist;
+  // landet er mitten in einem Block, rastet er an dessen Anfang/Ende ein, der Rest rutscht nach unten.
+  if(mode==="move"&&orig==null){
+    for(const y of others)if(ns>y.slot&&ns<y.slot+y.size){ns=(ns-y.slot<y.size/2)?y.slot:y.slot+y.size;break}
+  }
+  const isUp=mode!=="move"?(y=>y.slot<orig):orig==null?(y=>y.slot+y.size<=ns):(y=>y.slot<orig?!(ns<y.slot+y.size/2):(ns+sz>y.slot+y.size/2));
   const up=others.filter(isUp),down=others.filter(y=>!isUp(y));
   const upSize=up.reduce((a,y)=>a+y.size,0),downSize=down.reduce((a,y)=>a+y.size,0);
   if(mode==="move")ns=Math.max(upSize,Math.min(ns,N-sz-downSize));
@@ -282,6 +287,41 @@ function place(others,ns,sz,mode,orig){
   down.sort((a,b)=>a.slot-b.slot);lim=ns+sz;for(const y of down){const v=Math.max(y.slot,lim);pos.set(y.id,v);lim=v+y.size}
   return{pos,ns};
 }
+// Gleichfarbige Blöcke, die direkt aneinanderstoßen, werden zu einem Block zusammengefügt (ein Logo).
+let merging=false,mergeT=null;
+function mergePlan(list){
+  const {pos}=normalize(list);
+  const items=list.filter(x=>pos.has(x.id)).map(x=>({x,...pos.get(x.id)})).sort((a,b)=>a.slot-b.slot);
+  const plan=[];let cur=null;
+  for(const it of items){
+    if(cur&&it.x.color===cur.keep.x.color&&it.x.repeat===cur.keep.x.repeat&&(it.x.repeat||it.x.date===cur.keep.x.date)&&(it.x.title||"")===(cur.keep.x.title||"")&&cur.end===it.slot){
+      cur.remove.push(it.x.id);cur.end+=it.size;
+    }else{cur={keep:it,end:it.slot+it.size,remove:[]};plan.push(cur)}
+  }
+  return plan.filter(g=>g.remove.length).map(g=>({id:g.keep.x.id,slot:g.keep.slot,size:g.end-g.keep.slot,remove:g.remove}));
+}
+function scheduleMerge(){clearTimeout(mergeT);mergeT=setTimeout(autoMerge,400)}
+async function autoMerge(){
+  if(drag||merging||!col||!weekDates.length){if(drag)scheduleMerge();return}
+  const removes=[],updates=new Map();
+  weekDates.forEach((d,i)=>{
+    const plan=mergePlan(forDay(i,d));if(!plan.length)return;
+    for(const j of plan){const k=blocks.find(b=>b.id===j.id);if(k){k.slot=j.slot;k.size=j.size;updates.set(k.id,k)}removes.push(...j.remove)}
+    blocks=blocks.filter(b=>!removes.includes(b.id));
+    // danach den ganzen Tag sauber anordnen und gespeicherte Positionen angleichen
+    const {pos}=normalize(forDay(i,d));
+    for(const x of forDay(i,d)){const v=pos.get(x.id);if(v&&(v.slot!==x.slot||v.size!==x.size)){x.slot=v.slot;x.size=v.size;updates.set(x.id,x)}}
+  });
+  if(!removes.length)return;
+  merging=true;
+  try{
+    render();
+    for(const x of updates.values())await col.doc(x.id).update({slot:x.slot,size:x.size,updated:Date.now()});
+    for(const r of removes)await col.doc(r).delete();
+  }catch(_){err("Zusammenfügen hat nicht geklappt – bitte neu laden.")}
+  finally{merging=false}
+}
+
 function addGrips(e){
   e.classList.add("sel");e.classList.remove("jd","ju");
   if(!e.querySelector(".grip-t")){const a=document.createElement("span");a.className="grip grip-t";const b=document.createElement("span");b.className="grip grip-b";e.append(a,b)}
@@ -355,6 +395,7 @@ function bindBlock(e,x,i){
       for(const o of othersOf(ci)){const v=g.res.pos.get(o.id);if(v!==undefined&&(v!==o.ref.slot||o.size!==o.ref.size)){o.ref.slot=v;o.ref.size=o.size;writes.push([o.id,{slot:v,size:o.size}])}}
       render();
       if(col)for(const [id,p] of writes){try{await col.doc(id).update({...p,updated:Date.now()})}catch(_){err("Konnte nicht speichern – bitte nochmal.")}}
+      scheduleMerge();
     }else render();
     if(pending){pending=false;render()}
   };
@@ -588,7 +629,7 @@ if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWor
       blocks=snap.docs.filter(d=>d.exists).map(d=>{const x=d.data()||{};return{id:d.id,title:String(x.title||""),slot:Math.floor(Number(x.slot)),size:Math.floor(Number(x.size))||1,color:["orange","light","lime"].includes(x.color)?x.color:"white",repeat:!!x.repeat,weekday:Math.floor(Number(x.weekday)),date:String(x.date||"")}})
         .filter(x=>x.slot>=0&&x.slot<N&&x.size>=1&&x.weekday>=0&&x.weekday<7);
       if(!snap.metadata.fromCache){clearTimeout(timer);err("")}
-      if(drag)pending=true;else render();
+      if(drag)pending=true;else render();scheduleMerge();
     },()=>{clearTimeout(timer);err("Verbindung verloren – Seite neu öffnen")});
   }catch(_){err("Sync konnte nicht starten")}
 })();
